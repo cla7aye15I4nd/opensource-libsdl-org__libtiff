@@ -3641,17 +3641,16 @@ extern "C"
      * @ingroup libtiff_private_lzw
      *
      * Requires COMPRESSION_LZW and cleaned-up previous codec state. Allocates
-     * handle-owned state, initialises table pointers, installs callbacks and
-     * attempts predictor hook installation. PredictorInit status is ignored, so
-     * success does not guarantee that field merging succeeded. Encoding methods
-     * are omitted in LZW_READ_ONLY builds. Allocation failure diagnoses;
-     * partial state/callback effects are not rolled back. No pixel I/O.
+     * zeroed handle-owned state, installs callbacks and then predictor hooks.
+     * Encoding methods are omitted in LZW_READ_ONLY builds. Allocation and
+     * predictor field-merge failures diagnose; partial state/callback effects
+     * are not rolled back but are left for cleanup. No pixel I/O.
      *
      * @param[in,out] tif Non-NULL handle whose previous codec state has been
      * cleaned up; receives the new codec state. Serialise access.
      * @param[in] scheme COMPRESSION_LZW; asserted in debug builds.
      * @return One after state/method installation, zero on outer-state
-     * allocation failure.
+     * allocation or predictor field-merge failure.
      */
     extern int TIFFInitLZW(TIFF *tif, int scheme);
 #endif
@@ -3747,17 +3746,16 @@ extern "C"
      * Requires a supported Deflate scheme and cleaned-up previous state. Merges
      * pseudo-tags, allocates zeroed codec state, installs handle-backed
      * dependency allocators, saves tag hooks, sets default quality/backend and
-     * assigns callbacks. Attempts PredictorInit without propagating its status.
-     * Merge/allocation failure diagnoses; metadata/state effects are not rolled
-     * back. Dependency streams/optional backend objects are initialised lazily;
-     * no pixel I/O.
+     * assigns callbacks, then installs predictor hooks. Merge/allocation
+     * failure diagnoses; metadata/state effects are not rolled back. Dependency
+     * streams/optional backend objects are initialised lazily; no pixel I/O.
      *
      * @param[in,out] tif Non-NULL handle whose previous codec state has been
      * cleaned up; receives the new codec state. Serialise operations.
      * @param[in] scheme COMPRESSION_DEFLATE or COMPRESSION_ADOBE_DEFLATE,
      * asserted in debug builds.
-     * @return One after installation, zero on field merge or outer allocation
-     * failure.
+     * @return One after installation, zero on field merge (codec or
+     * predictor) or outer allocation failure.
      */
     extern int TIFFInitZIP(TIFF *tif, int scheme);
 #endif
@@ -3769,18 +3767,18 @@ extern "C"
      * Requires COMPRESSION_PIXARLOG and cleaned-up previous state. Merges
      * pseudo-tags, allocates zeroed Ext state, chains get/set hooks, installs
      * transfer/close/cleanup methods and defaults unknown user format/default
-     * zlib quality. Attempts PredictorInit without propagating status, then
-     * builds tables and shared float coefficients. Serialise initialisation and
-     * float encoding across handles because those coefficients are
-     * process-global mutable storage. Failures can retain installed state for
-     * cleanup; no pixel I/O or caller ownership transfer.
+     * zlib quality. Installs predictor hooks, failing if their fields cannot
+     * be merged, then builds tables and shared float coefficients. Serialise
+     * initialisation and float encoding across handles because those
+     * coefficients are process-global mutable storage. Failures can retain
+     * installed state for cleanup; no pixel I/O or caller ownership transfer.
      *
      * @param[in,out] tif Non-NULL handle whose previous codec state has been
      * cleaned up; receives the new codec state. Serialise operations
      * and shared-table initialisation.
      * @param[in] scheme COMPRESSION_PIXARLOG, asserted in debug builds.
-     * @return One after table construction, zero on field/state/table
-     * allocation failure.
+     * @return One after table construction, zero on field merge (codec or
+     * predictor), state or table allocation failure.
      */
     extern int TIFFInitPixarLog(TIFF *tif, int scheme);
 #endif
@@ -3839,15 +3837,15 @@ extern "C"
      * hooks, default preset and no integrity check. Configures a byte-delta
      * filter followed by LZMA2; delta distance is BitsPerSample/8 when
      * BitsPerSample is a multiple of eight, otherwise one, using the bit depth
-     * current at initialisation. Installs methods and attempts PredictorInit
-     * without propagating its status. Failures diagnose; merged metadata or
-     * state changes are not rolled back. No pixel I/O.
+     * current at initialisation. Installs methods, then predictor hooks.
+     * Failures diagnose; merged metadata or state changes are not rolled
+     * back. No pixel I/O.
      *
      * @param[in,out] tif Non-NULL handle whose previous codec state has been
      * cleaned up; receives the new codec state. Serialise operations.
      * @param[in] scheme COMPRESSION_LZMA, asserted in debug builds.
-     * @return One after installation, zero on field merge or outer allocation
-     * failure.
+     * @return One after installation, zero on field merge (codec or
+     * predictor) or outer allocation failure.
      */
     extern int TIFFInitLZMA(TIFF *tif, int scheme);
 #endif
@@ -3858,16 +3856,16 @@ extern "C"
      *
      * Requires cleaned-up previous codec state and COMPRESSION_ZSTD. Merges
      * pseudo-tag metadata, allocates handle-owned state, saves tag hooks,
-     * defaults level to nine, and installs stream/cleanup methods. Attempts
-     * PredictorInit without propagating its status. Field/allocation failure
-     * diagnoses; merged metadata or other changes are not rolled back.
-     * Dependency streams are created lazily. No pixel I/O.
+     * defaults level to nine, and installs stream/cleanup methods, then
+     * predictor hooks. Field/allocation failure diagnoses; merged metadata or
+     * other changes are not rolled back. Dependency streams are created lazily.
+     * No pixel I/O.
      *
      * @param[in,out] tif Non-NULL handle whose previous codec state has been
      * cleaned up; receives the new codec state. Serialise operations.
      * @param[in] scheme COMPRESSION_ZSTD, asserted in debug builds.
-     * @return One after state/method installation, zero on field merge or outer
-     * allocation failure.
+     * @return One after state/method installation, zero on field merge (codec
+     * or predictor) or outer allocation failure.
      */
     extern int TIFFInitZSTD(TIFF *tif, int scheme);
 #endif

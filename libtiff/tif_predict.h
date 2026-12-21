@@ -147,14 +147,16 @@ extern "C"
      * @brief Restore saved Predictor tag print and setup hooks.
      * @ingroup libtiff_private_predictor
      *
-     * Requires initialised predictor state and still-valid saved callbacks.
-     * Restores tag get/set, printer and setup hooks; does not restore wrapped
-     * row/strile methods, postdecode swapping, or remove field definitions.
-     * Does not free tif_data, flush, allocate, or perform pixel I/O. The outer
-     * codec must complete teardown before state is released.
+     * Requires still-valid saved callbacks. Restores tag get/set, printer
+     * and setup hooks; does not restore wrapped row/strile methods,
+     * postdecode swapping, or remove field definitions. Does nothing when
+     * TIFF_PREDICTORSTATE is clear, as after a failed TIFFPredictorInit(),
+     * which saved no hooks. Does not free tif_data, flush, allocate, or
+     * perform pixel I/O. The outer codec must complete teardown before state
+     * is released.
      *
      * @param[in,out] tif Non-NULL live handle whose tif_data begins with a
-     * valid TIFFPredictorState; serialise codec operations.
+     * TIFFPredictorState; serialise codec operations.
      * @return One unconditionally.
      */
     extern int TIFFPredictorCleanup(TIFF *tif);

@@ -1864,6 +1864,10 @@ int TIFFPredictorCleanup(TIFF *tif)
     TIFFPredictorState *sp = PredictorState(tif);
 
     assert(sp != 0);
+    if ((tif->tif_flags & TIFF_PREDICTORSTATE) == 0)
+    {
+        return 1;
+    }
 
     tif->tif_tagmethods.vgetfield = sp->vgetparent;
     tif->tif_tagmethods.vsetfield = sp->vsetparent;

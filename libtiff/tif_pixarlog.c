@@ -2716,7 +2716,10 @@ int TIFFInitPixarLog(TIFF *tif, int scheme)
     /* we don't wish to use the predictor,
      * the default is none, which predictor value 1
      */
-    (void)TIFFPredictorInit(tif);
+    if (!TIFFPredictorInit(tif))
+    {
+        return (0);
+    }
 
     /*
      * build the companding tables

@@ -872,7 +872,10 @@ int TIFFInitLZMA(TIFF *tif, int scheme)
     /*
      * Setup predictor setup.
      */
-    (void)TIFFPredictorInit(tif);
+    if (!TIFFPredictorInit(tif))
+    {
+        return 0;
+    }
     return 1;
 bad:
     TIFFErrorExtR(tif, module, "No space for LZMA2 state block");

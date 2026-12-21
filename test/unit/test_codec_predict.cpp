@@ -1351,3 +1351,90 @@ TEST_F(Predictor, YcbcrGoldenFilesKeepDecoding)
     ASSERT_NO_FATAL_FAILURE(
         ytrCheckGoldenDecode(4, 4, kYtrGolden4x4, sizeof(kYtrGolden4x4)));
 }
+
+/*
+ * The codecs that carry the predictor fail their init when the predictor's
+ * fields cannot be merged, rather than succeed without the predictor.  On
+ * a write handle under a cumulated allocation limit, setting Compression
+ * fails at the lowest limits; at the first limit where it succeeds, the
+ * Predictor tag must exist.  The init used to succeed when only the merge
+ * of the predictor's field failed (a reallocation of a few bytes, after the
+ * codec state was allocated): Predictor was then an unknown tag, and the
+ * codec's cleanup restored hooks that the predictor had never saved.  Every
+ * limit is tried, as the sizes involved differ between platforms.
+ */
+class PredictorInitFailure : public ::testing::TestWithParam<uint16_t>
+{
+};
+
+TEST_P(PredictorInitFailure, CodecInitFailsWithoutThePredictor)
+{
+    const uint16_t compression = GetParam();
+    if (!TIFFIsCODECConfigured(compression))
+    {
+        GTEST_SKIP() << "codec " << compression << " not configured";
+    }
+    const std::string description(1024, 'd');
+    int failed = 0;
+    bool changed = false;
+    for (tmsize_t limit = 1; !changed && limit <= 256 * 1024; limit++)
+    {
+        MemoryTiff mem;
+        ErrorCapture cap;
+        TIFFOpenOptionsSetMaxCumulatedMemAlloc(cap.options(), limit);
+        TIFF *w = mem.open("w", cap.options());
+        if (w == nullptr)
+        {
+            continue;
+        }
+        /* Raise the memory in use above the peak of the open, which would
+         * otherwise hide the limits at which a small codec state fits. */
+        if (TIFFSetField(w, TIFFTAG_IMAGEDESCRIPTION, description.c_str()) != 1)
+        {
+            TIFFClose(w);
+            continue;
+        }
+        if (TIFFSetField(w, TIFFTAG_COMPRESSION, compression) != 1)
+        {
+            failed++;
+            uint16_t current = 0;
+            EXPECT_EQ(TIFFGetField(w, TIFFTAG_COMPRESSION, &current), 1);
+            EXPECT_EQ(current, COMPRESSION_NONE) << "limit " << limit;
+            TIFFClose(w);
+            continue;
+        }
+        changed = true;
+        EXPECT_EQ(TIFFSetField(w, TIFFTAG_PREDICTOR, PREDICTOR_NONE), 1)
+            << "limit " << limit << "\n"
+            << (cap.errors().empty() ? "" : cap.errors().front());
+        uint16_t predictor = 0;
+        EXPECT_EQ(TIFFGetField(w, TIFFTAG_PREDICTOR, &predictor), 1)
+            << "limit " << limit;
+        EXPECT_EQ(predictor, PREDICTOR_NONE) << "limit " << limit;
+        TIFFClose(w);
+    }
+    EXPECT_GT(failed, 0) << "Compression never failed under the limit";
+    EXPECT_TRUE(changed) << "Compression was never set";
+}
+
+/* PixarLog also checks TIFFPredictorInit(), but its tables need more memory
+ * than the predictor's field, so its init failed there anyway. */
+INSTANTIATE_TEST_SUITE_P(Predictor, PredictorInitFailure,
+                         ::testing::Values(uint16_t{COMPRESSION_LZW},
+                                           uint16_t{COMPRESSION_ADOBE_DEFLATE},
+                                           uint16_t{COMPRESSION_LZMA},
+                                           uint16_t{COMPRESSION_ZSTD}),
+                         [](const ::testing::TestParamInfo<uint16_t> &i)
+                         {
+                             switch (i.param)
+                             {
+                                 case COMPRESSION_LZW:
+                                     return std::string("Lzw");
+                                 case COMPRESSION_ADOBE_DEFLATE:
+                                     return std::string("Deflate");
+                                 case COMPRESSION_LZMA:
+                                     return std::string("Lzma");
+                                 default:
+                                     return std::string("Zstd");
+                             }
+                         });

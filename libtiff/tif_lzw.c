@@ -292,12 +292,13 @@ static int LZWFixupTags(TIFF *tif)
  * Allocates handle-owned codec state when absent, installs predictor hooks
  * on that path, and lazily allocates CSIZE entries. Preloads literal
  * entries and clears reserved entries. Allocation failure diagnoses and can
- * retain outer state for cleanup; no pixel I/O. Predictor initialisation
- * status is not propagated.
+ * retain outer state for cleanup; no pixel I/O. A predictor field-merge
+ * failure on that path also fails.
  *
  * @param[in,out] tif Non-NULL live LZW handle; tif_data may still be NULL,
  * in which case the state is allocated here. Serialise access.
- * @return One when dictionary storage is ready, zero on allocation failure.
+ * @return One when dictionary storage is ready, zero on allocation or
+ * predictor field-merge failure.
  */
 static int LZWSetupDecode(TIFF *tif)
 {
@@ -311,7 +312,7 @@ static int LZWSetupDecode(TIFF *tif)
          * Allocate state block so tag methods have storage to record
          * values.
          */
-        tif->tif_data = _TIFFmallocExt(tif, sizeof(LZWCodecState));
+        tif->tif_data = _TIFFcallocExt(tif, 1, sizeof(LZWCodecState));
         if (tif->tif_data == NULL)
         {
             TIFFErrorExtR(tif, module, "No space for LZW state block");
@@ -325,7 +326,10 @@ static int LZWSetupDecode(TIFF *tif)
         /*
          * Setup predictor setup.
          */
-        (void)TIFFPredictorInit(tif);
+        if (!TIFFPredictorInit(tif))
+        {
+            return (0);
+        }
     }
 
     if (sp->dec_codetab == NULL)
@@ -1847,7 +1851,7 @@ int TIFFInitLZW(TIFF *tif, int scheme)
     /*
      * Allocate state block so tag methods have storage to record values.
      */
-    tif->tif_data = _TIFFmallocExt(tif, sizeof(LZWCodecState));
+    tif->tif_data = _TIFFcallocExt(tif, 1, sizeof(LZWCodecState));
     if (tif->tif_data == NULL)
     {
         goto bad;
@@ -1879,7 +1883,10 @@ int TIFFInitLZW(TIFF *tif, int scheme)
     /*
      * Setup predictor setup.
      */
-    (void)TIFFPredictorInit(tif);
+    if (!TIFFPredictorInit(tif))
+    {
+        return (0);
+    }
     return (1);
 bad:
     TIFFErrorExtR(tif, module, "No space for LZW state block");

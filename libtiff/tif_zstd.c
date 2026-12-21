@@ -680,7 +680,10 @@ int TIFFInitZSTD(TIFF *tif, int scheme)
     /*
      * Setup predictor setup.
      */
-    (void)TIFFPredictorInit(tif);
+    if (!TIFFPredictorInit(tif))
+    {
+        return 0;
+    }
     return 1;
 bad:
     TIFFErrorExtR(tif, module, "No space for ZSTD state block");
