@@ -3246,8 +3246,8 @@ int TIFFDefaultDirectory(TIFF *tif)
  * errors, clears offset/index, and fails. Count/range/read failures
  * dispatch diagnostics but leave outputs and map/I/O state partially
  * changed; off may already be assigned. BigTIFF counts are limited to
- * 65535. Some seek results and map-allocation errors are not propagated. No
- * rollback, ownership transfer, or dirty-value flushing occurs.
+ * 65535. Map-allocation errors are not propagated. No rollback, ownership
+ * transfer, or dirty-value flushing occurs.
  *
  * @param[in,out] tif Non-NULL live handle; caller must serialise access.
  * @param[in,out] nextdiroff Non-NULL current nonzero IFD offset on entry;
@@ -3388,6 +3388,7 @@ static int TIFFAdvanceDirectory(TIFF *tif, uint64_t *nextdiroff, uint64_t *off,
         {
             uint16_t dircount;
             uint32_t nextdir32;
+            toff_t linkoff;
             if (!SeekOK(tif, *nextdiroff) ||
                 !ReadOK(tif, &dircount, sizeof(uint16_t)))
             {
@@ -3400,13 +3401,18 @@ static int TIFFAdvanceDirectory(TIFF *tif, uint64_t *nextdiroff, uint64_t *off,
             {
                 TIFFSwabShort(&dircount);
             }
+            /* A failed seek can leave the position at the first entry, whose
+             * bytes would then be read as the link. */
+            linkoff = TIFFSeekFile(tif, (uint64_t)dircount * 12U, SEEK_CUR);
+            if (linkoff == (toff_t)-1)
+            {
+                TIFFErrorExtR(tif, module, "%s: Error fetching directory link",
+                              tif->tif_name);
+                return (0);
+            }
             if (off != NULL)
             {
-                *off = TIFFSeekFile(tif, (uint64_t)dircount * 12U, SEEK_CUR);
-            }
-            else
-            {
-                (void)TIFFSeekFile(tif, (uint64_t)dircount * 12U, SEEK_CUR);
+                *off = linkoff;
             }
             if (!ReadOK(tif, &nextdir32, sizeof(uint32_t)))
             {
@@ -3423,6 +3429,7 @@ static int TIFFAdvanceDirectory(TIFF *tif, uint64_t *nextdiroff, uint64_t *off,
         else
         {
             uint64_t dircount64;
+            toff_t linkoff;
             if (!SeekOK(tif, *nextdiroff) ||
                 !ReadOK(tif, &dircount64, sizeof(uint64_t)))
             {
@@ -3442,13 +3449,16 @@ static int TIFFAdvanceDirectory(TIFF *tif, uint64_t *nextdiroff, uint64_t *off,
                               __FILE__, __LINE__, tif->tif_name);
                 return (0);
             }
+            linkoff = TIFFSeekFile(tif, dircount64 * 20, SEEK_CUR);
+            if (linkoff == (toff_t)-1)
+            {
+                TIFFErrorExtR(tif, module, "%s: Error fetching directory link",
+                              tif->tif_name);
+                return (0);
+            }
             if (off != NULL)
             {
-                *off = TIFFSeekFile(tif, dircount64 * 20, SEEK_CUR);
-            }
-            else
-            {
-                (void)TIFFSeekFile(tif, dircount64 * 20, SEEK_CUR);
+                *off = linkoff;
             }
             if (!ReadOK(tif, nextdiroff, sizeof(uint64_t)))
             {
@@ -3779,7 +3789,11 @@ int TIFFUnlinkDirectory(TIFF *tif, tdir_t dirn)
      * directory to point to the offset of the directory
      * that follows.
      */
-    (void)TIFFSeekFile(tif, off, SEEK_SET);
+    if (!SeekOK(tif, off))
+    {
+        TIFFErrorExtR(tif, module, "Error seeking to directory link");
+        return (0);
+    }
     if (!(tif->tif_flags & TIFF_BIGTIFF))
     {
         uint32_t nextdir32;

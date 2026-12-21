@@ -302,6 +302,36 @@ TEST_P(Chain, NumberOfDirectoriesCountsEveryIfd)
     EXPECT_TRUE(cap.warnings().empty());
 }
 
+/*
+ * A seek that fails while counting, past the entries of the first IFD to
+ * its link, fails the count.  It used to read the start of the first entry
+ * as the link, count a directory there and record it as directory 1, so
+ * that TIFFSetDirectory(1) then failed.
+ */
+TEST_P(Chain, FailedLinkSeekDoesNotRecordADirectory)
+{
+    ErrorCapture cap;
+    auto tif = adopt(mt.open("r", cap.options()));
+    ASSERT_NE(tif, nullptr);
+    Mark m = mark(cap);
+    mt.failOneSeekAfter(1);
+    EXPECT_EQ(TIFFNumberOfDirectories(tif.get()), 0u);
+    const auto errs = errorsSince(cap, m);
+    ASSERT_EQ(errs.size(), 1u) << joined(errs);
+    EXPECT_TRUE(isDiag(errs[0], "TIFFAdvanceDirectory", {"directory link"}));
+    EXPECT_EQ(warningsSince(cap, m), 0u);
+
+    m = mark(cap);
+    for (tdir_t k : {tdir_t{1}, tdir_t{2}, tdir_t{0}})
+    {
+        ASSERT_EQ(TIFFSetDirectory(tif.get(), k), 1) << "dir " << k;
+        ASSERT_NO_FATAL_FAILURE(expectIfd(tif.get(), kIfds[k]));
+    }
+    EXPECT_EQ(TIFFNumberOfDirectories(tif.get()), kNumIfds);
+    EXPECT_TRUE(errorsSince(cap, m).empty()) << joined(errorsSince(cap, m));
+    EXPECT_EQ(warningsSince(cap, m), 0u);
+}
+
 TEST_P(Chain, SetDirectorySelectsByIndex)
 {
     ErrorCapture cap;
@@ -875,6 +905,44 @@ TEST(UnlinkDirectory, FarPastTheEndFails)
 TEST(UnlinkDirectory, ReadOnlyHandleFails)
 {
     ASSERT_NO_FATAL_FAILURE(expectUnlinkFails(2, "r", {"unlink", "read-only"}));
+}
+
+/*
+ * TIFFUnlinkDirectory(2) seeks to IFD 0 (seek 0), past its entries to its
+ * link (1), to IFD 1 (2), past its entries (3), and back to the link of
+ * IFD 0 to patch it (4).  Failing seek 1 or 3 used to read the first entry
+ * of the IFD as its link, and failing seek 4 wrote the new link wherever
+ * the file position was: the unlink succeeded and corrupted the file.
+ */
+TEST(UnlinkDirectory, FailedSeekLeavesTheFileUnchanged)
+{
+    for (const uint64_t failAt : {uint64_t{1}, uint64_t{3}, uint64_t{4}})
+    {
+        SCOPED_TRACE(::testing::Message() << "failing seek " << failAt);
+        MemoryTiff mt;
+        ASSERT_NO_FATAL_FAILURE(writeChain(mt));
+        const std::vector<uint8_t> original = mt.data();
+        {
+            ErrorCapture cap;
+            auto tif = adopt(mt.open("r+", cap.options()));
+            ASSERT_NE(tif, nullptr);
+            const Mark m = mark(cap);
+            mt.failOneSeekAfter(failAt);
+            EXPECT_EQ(TIFFUnlinkDirectory(tif.get(), 2), 0);
+            const auto errs = errorsSince(cap, m);
+            EXPECT_EQ(errs.size(), 1u) << joined(errs);
+            if (!errs.empty())
+            {
+                EXPECT_TRUE(isDiag(errs[0],
+                                   failAt == 4 ? "TIFFUnlinkDirectory"
+                                               : "TIFFAdvanceDirectory",
+                                   {"directory link"}));
+            }
+            EXPECT_EQ(warningsSince(cap, m), 0u);
+            tif.reset();
+        }
+        EXPECT_EQ(mt.data(), original);
+    }
 }
 
 /* ===================================================================
